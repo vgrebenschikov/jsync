@@ -1,5 +1,5 @@
 [project]
-name = "jsync"
+name = "py-jsync"
 dynamic = ["version"]
 description = "Tool to run rsync utility in parallel"
 readme = "README.md"

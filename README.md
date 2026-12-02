@@ -49,6 +49,12 @@ $ uv venv
 $ uv pip install -e .
 ```
 
+Install from PyPI:
+
+```shell
+$ uv pip install py-jsync
+```
+
 For development (linting, etc):
 
 ```shell
