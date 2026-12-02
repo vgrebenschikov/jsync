@@ -45,11 +45,15 @@ Clone the repository, build and install package
 ```shell
 git clone https://github.com/vgrebenschikov/fsync.git
 $ cd fsync
-$ poetry build
-Building jsync (0.1.8)
-  - Building wheel
-  - Built jsync-0.1.8-py3-none-any.whl
-$ pip install dist/jsync-0.1.8-py3-none-any.whl
+$ uv venv
+$ uv pip install -e .
+```
+
+For development (linting, etc):
+
+```shell
+$ uv pip install -e ".[dev]"
+$ uv run ruff check .
 ```
 
 ### Execute the tool

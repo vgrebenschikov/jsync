@@ -1,7 +1,6 @@
 import asyncio
 import re
 from types import TracebackType
-from typing import Optional
 
 from humanize import naturalsize
 from rich.console import Console
@@ -23,7 +22,7 @@ class Syncer:
     jobs: list[Job]
     njobs: int
     total: int
-    progress: Optional[Progress]
+    progress: Progress | None
     master: TaskID
     rsync: RSync
 
@@ -175,9 +174,9 @@ class Syncer:
 
     def __exit__(
         self,
-        exc_type: Optional[type[BaseException]],
-        exc_val: Optional[BaseException],
-        exc_tb: Optional[TracebackType],
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
     ):
         if self.progress:
             self.progress.stop()
@@ -199,7 +198,7 @@ class Syncer:
         )
 
         nerrors = 0
-        for r, j in zip(result, self.jobs):
+        for r, j in zip(result, self.jobs, strict=True):
             if isinstance(r, Exception):
                 nerrors += 1
                 self.progress.console.print(

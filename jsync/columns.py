@@ -1,5 +1,3 @@
-from typing import Optional
-
 from rich.progress import (
     Column,
     Highlighter,
@@ -20,8 +18,8 @@ class FlexiColumn(ProgressColumn):
         style: StyleType = "none",
         justify: JustifyMethod = "left",
         markup: bool = True,
-        highlighter: Optional[Highlighter] = None,
-        table_column: Optional[Column] = None,
+        highlighter: Highlighter | None = None,
+        table_column: Column | None = None,
     ) -> None:
         self.func = func
         self.justify: JustifyMethod = justify
