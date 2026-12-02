@@ -46,7 +46,7 @@ Clone the repository, build and install package
 git clone https://github.com/vgrebenschikov/fsync.git
 $ cd fsync
 $ uv venv
-$ uv pip install -e .
+$ uv sync
 ```
 
 Install from PyPI:
@@ -56,6 +56,13 @@ $ uv pip install py-jsync
 ```
 
 For development (linting, etc):
+
+```shell
+$ uv sync --extra dev
+$ uv run ruff check .
+```
+
+Alternative (without using `uv.lock`):
 
 ```shell
 $ uv pip install -e ".[dev]"
