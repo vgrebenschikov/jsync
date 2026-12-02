@@ -70,3 +70,4 @@ jobs:
         with:
           packages-dir: dist
           attestations: "false"
+          skip-existing: "true"

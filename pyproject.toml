@@ -19,11 +19,13 @@ dev = [
 jsync = "jsync:synchronize"
 
 [build-system]
-requires = ["hatchling>=1.26.0", "hatch-vcs>=0.5.0"]
+requires = ["hatchling>=1.26.0", "hatch-mpt-versioning>=1.0.3"]
 build-backend = "hatchling.build"
 
 [tool.hatch.version]
-source = "vcs"
+source = "mpt-git-describe"
+# Drop "+g<sha>[.dirty]" local segment so PyPI accepts the plain version.
+local_version = false
 
 [tool.hatch.build.targets.wheel]
 packages = ["jsync"]
