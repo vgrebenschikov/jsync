@@ -13,6 +13,7 @@ def usage(e=''):
 USAGE:
 
 --job=<num-jobs> -j<n>  - Parallelize rsync run in number of jobs
+--debug                 - Print raw rsync output lines as seen by jsync (or set JSYNC_DEBUG=1)
 ... rsync options ...
 
 """,
@@ -24,6 +25,7 @@ USAGE:
 async def main(argv):
     jobs_num = 6
     verbose = False
+    debug = False
 
     try:
         cut = None
@@ -41,6 +43,10 @@ async def main(argv):
                 cut = (i, i + 1)
             elif a == '--help' or a == '-h':
                 usage()
+            elif a == '--debug':
+                debug = True
+                cut = (i, i + 1)
+                break
 
             if len(a) > 1 and a[0] == '-' and a[1] != '-' and 'v' in a:
                 verbose = True
@@ -55,7 +61,7 @@ async def main(argv):
         usage(e)
 
     try:
-        with Syncer(jobs_num, RSync(*argv)) as s:
+        with Syncer(jobs_num, RSync(*argv, debug=debug)) as s:
             await s.itemize()
             await s.transfer()
 

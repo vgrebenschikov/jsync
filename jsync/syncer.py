@@ -71,7 +71,7 @@ class Syncer:
 
         rate = sum([j.rate for j in self.jobs])
         size = sum([j.size for j in self.jobs])
-        total = sum([j.total for j in self.jobs])
+        total = sum([j.total_size or j.total for j in self.jobs])
 
         self.progress.update(
             self.master,

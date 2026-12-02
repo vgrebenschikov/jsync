@@ -5,7 +5,7 @@ from humanize import naturalsize
 from rich.progress import Progress, TaskID
 
 from .rsync import RSync
-from .utils import dehumanize_rate, elapsed_time
+from .utils import dehumanize_rate, elapsed_time, parse_bytes_token
 
 
 class Job:
@@ -68,6 +68,18 @@ class Job:
             f"({total_size_str} in {num_files:,} files)",
             highlight=False,
         )
+        # Set an initial total immediately (from itemize), so progress UI does not stay 0B/0B
+        # until the first progress2 line arrives.
+        if self.total_size:
+            self.total = self.total_size
+            self.progress.update(
+                self.task,
+                total=self.total_size,
+                completed=0,
+                rate=0,
+            )
+            # Kick master progress to include this job's total right away.
+            self.callback(0, self)
         self.running = True
 
     def active(self):
@@ -82,18 +94,25 @@ class Job:
         #    4538368 100%  136.61kB/s    0:00:32 (xfr#554, to-chk=0/557)
         percent = 0
         delta = None
-        if line[0] == ' ' and '% ' in line:
-            ndone = ntotal = None
-            if m := re.search(r'\(xfr#(\d+), to-chk=(\d+)/(\d+)\)', line):
-                size, percent, rate, eta, _, rest = line.split(None, 6)
-                ndone = int(m.group(1))
-                ntotal = int(m.group(3))
-            else:
-                size, percent, rate, eta = line.split(None, 4)[:4]
+        s = line.lstrip()
+        if s and s[0].isdigit() and '%' in line:
+            try:
+                ndone = ntotal = None
+                if m := re.search(r'\(xfr#(\d+), to-chk=(\d+)/(\d+)\)', line):
+                    ndone = int(m.group(1))
+                    ntotal = int(m.group(3))
 
-            size = int(size)
-            percent = int(percent.replace('%', ''))
-            self.rate = dehumanize_rate(rate)
+                parts = line.split()
+                if len(parts) < 4:
+                    return
+                size, percent, rate, eta = parts[:4]
+
+                size = parse_bytes_token(size)
+                percent = int(percent.replace('%', ''))
+                self.rate = dehumanize_rate(rate)
+            except Exception:
+                # Don't crash the whole transfer due to an unexpected rsync progress format.
+                return
 
             if percent < 10 and ntotal:
                 # within 10% - use number of files to estimate progress
@@ -102,17 +121,20 @@ class Job:
                 size_percent = percent
 
             if size_percent > 0:
-                total = int(size * 100 / size_percent)
                 self.percent = percent
                 delta = size - self.size
             else:
                 percent = total = 0
 
             self.size = size
-            if not total:
-                total = self.total
-            else:
+            # Prefer byte-accurate total computed from itemize stage.
+            if self.total_size:
+                total = self.total_size
                 self.total = total
+            elif size_percent > 0:
+                total = int(size * 100 / size_percent)
+            else:
+                total = self.total
 
             # print(
             #   f'({self.id}) {line} total={total} size={size} '

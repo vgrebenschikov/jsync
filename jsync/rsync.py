@@ -1,8 +1,12 @@
 """Python class to wrap running of rsync binary in asynchroneous way"""
 
 import asyncio
+import os
 import re
+import sys
 from dataclasses import dataclass
+
+from .utils import parse_bytes_token
 
 
 @dataclass
@@ -21,8 +25,8 @@ class RSync:
         '--files-from=-',
         '--dirs',  # Process directories, but don't recurse into them from --files-from
         '--info=progress2',
-        '--no-v',
-        '--no-h',
+        '--no-verbose',
+        '--no-human-readable',
         '-v',
     ]
 
@@ -30,13 +34,17 @@ class RSync:
         '--dry-run',
         '--itemize-changes',
         '--out-format=%i %l %n',
-        '--no-v',
-        '--no-h',
+        '--no-verbose',
+        '--no-human-readable',
         '--info=progress2',
     ]
 
-    def __init__(self, *args) -> None:
-        self.opts = list(filter(lambda x: x[0] == '-', args))
+    def __init__(self, *args, debug: bool = False) -> None:
+        # Force byte-only output regardless of user's shorthand flags.
+        # `-h/--human-readable` affects both progress and `%l` formatting.
+        human_flags = {'-h', '--human-readable', '--humanreadable'}
+        self.debug = debug or os.environ.get("JSYNC_DEBUG", "") not in ("", "0", "false", "False")
+        self.opts = [a for a in args if a and a[0] == '-' and a not in human_flags]
         self.args = list(filter(lambda x: x[0] != '-', args))
         self.args_transfer = self.opts + RSync.args_transfer
         self.args_itemize = self.opts + RSync.args_itemize
@@ -86,6 +94,42 @@ class RSync:
 
         return readlinecr
 
+    def _skip_info_line(self, line: str) -> bool:
+        if line in (
+            "sending incremental file list",
+            "building file list ... done",
+            "receiving file list ... done",
+        ) or line.startswith("created directory "):
+            return True
+        if re.match(r"sent \S+ bytes  received \S+ bytes  \S+ bytes/sec", line):
+            return True
+        if re.match(r"total size is \S+  speedup is \S+", line):
+            return True
+        return False
+
+    def _looks_like_progress(self, line: str) -> bool:
+        s = line.lstrip()
+        return bool(s and s[0].isdigit() and "%" in line)
+
+    async def _read_stream_lines(self, stream, on_line, debug_prefix: str):
+        buf = ""
+        while chunk := await stream.read(n=4096):
+            text = chunk.decode(errors="replace")
+            buf += text
+            parts = re.split(r"[\r\n]+", buf)
+            buf = parts.pop()  # last part might be incomplete
+            for line in parts:
+                if not line or self._skip_info_line(line):
+                    continue
+                if self.debug:
+                    print(f"[jsync-debug] {debug_prefix}: {line!r}", file=sys.stderr)
+                on_line(line)
+
+        if buf and not self._skip_info_line(buf):
+            if self.debug:
+                print(f"[jsync-debug] {debug_prefix}: {buf!r}", file=sys.stderr)
+            on_line(buf)
+
     def itemize_command(self):
         return [self.rsync_cmd] + self.args + self.args_itemize
 
@@ -113,8 +157,8 @@ class RSync:
                         if len(parts) >= 2:
                             size_str, filename = parts[0], parts[1]
                             try:
-                                size = int(size_str)
-                            except ValueError:
+                                size = parse_bytes_token(size_str)
+                            except Exception:
                                 size = 0
                         else:
                             # Fallback for old format (no size)
@@ -147,10 +191,16 @@ class RSync:
             stderr=asyncio.subprocess.PIPE,
         )
 
+        def stderr_dispatch(line: str):
+            if self._looks_like_progress(line):
+                progress_callback(line)
+            else:
+                error_callback(line)
+
         files = []
         await asyncio.gather(
             self.read_listing(proc, files, progress_callback),
-            self.read_errors(proc, error_callback),
+            self._read_stream_lines(proc.stderr, stderr_dispatch, "stderr"),
         )
 
         await proc.wait()
@@ -170,41 +220,22 @@ class RSync:
         proc.stdin.close()
 
     async def read_progress(self, proc, callback):
-        while buf := await proc.stdout.readlinecr():
-            for line in re.split(r'[\r\n]+', buf.decode()):
-                if line in (
-                    "sending incremental file list",
-                    "building file list ... done",
-                    "receiving file list ... done",
-                ) or line.startswith('created directory '):
-                    continue
-
-                if re.match(r'sent \S+ bytes  received \S+ bytes  \S+ bytes/sec', line):
-                    continue
-
-                if re.match(r'total size is \S+  speedup is \S+', line):
-                    continue
-
-                if line:
-                    callback(line)
-
+        await self._read_stream_lines(proc.stdout, callback, "stdout")
         proc._transport.get_pipe_transport(1).close()
 
     async def read_errors(self, proc, callback):
-        while buf := await proc.stderr.read(n=4096):
-            err = buf.decode()
-            for ln in err.split('\n'):
-                if ln:
-                    callback(ln)
+        def dispatch(line: str):
+            # Many rsync builds print progress to stderr; route those to progress callback
+            # in transfer() (this method is still used in itemize()).
+            callback(line)
 
+        await self._read_stream_lines(proc.stderr, dispatch, "stderr")
         proc._transport.get_pipe_transport(2).close()
 
     def transfer_command(self):
         return [self.rsync_cmd] + self.args_transfer + [self.source(), self.destination()]
 
     async def transfer(self, files, progress_callback, error_callback):
-        asyncio.StreamReader.readlinecr = self.get_readlinecr()
-
         proc = await asyncio.create_subprocess_exec(
             *self.transfer_command(),
             stdin=asyncio.subprocess.PIPE,
@@ -212,10 +243,16 @@ class RSync:
             stderr=asyncio.subprocess.PIPE,
         )
 
+        def stderr_dispatch(line: str):
+            if self._looks_like_progress(line):
+                progress_callback(line)
+            else:
+                error_callback(line)
+
         await asyncio.gather(
             self.feed_input(proc, files),
             self.read_progress(proc, progress_callback),
-            self.read_errors(proc, error_callback),
+            self._read_stream_lines(proc.stderr, stderr_dispatch, "stderr"),
         )
 
         await proc.wait()
