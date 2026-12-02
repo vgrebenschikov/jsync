@@ -12,6 +12,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6",
     "ruff>=0.9.9",
 ]
 
@@ -56,3 +58,10 @@ max-complexity = 15
 
 [tool.ruff.format]
 quote-style = "preserve"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "--cov=jsync",
+    "--cov-report=term-missing",
+]
